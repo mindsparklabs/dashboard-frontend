@@ -15,7 +15,7 @@ import { CLICK_LOG_KEY, CLICK_LOG_URL } from "@/lib/site";
 export const dynamic = "force-dynamic";
 
 const BOT_UA =
-  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless|lighthouse|monitor/i;
+  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|headless|lighthouse|monitor|python|curl|wget|node|axios|go-http|java|scrapy|httpclient/i;
 
 export async function GET(
   request: NextRequest,
@@ -33,8 +33,14 @@ export async function GET(
   const cta = getItemCta(item, sector, country);
   const target = new URL(cta.href, request.url);
 
+  // Only log real browser clicks. Browsers send Sec-Fetch-Mode: navigate and
+  // Accept-Language on a link click; most crawlers send neither. Each logged
+  // click costs an n8n execution, so crawler traffic must not reach n8n.
   const userAgent = request.headers.get("user-agent") ?? "";
-  if (CLICK_LOG_URL && !BOT_UA.test(userAgent)) {
+  const isBrowserNav =
+    request.headers.get("sec-fetch-mode") === "navigate" &&
+    !!request.headers.get("accept-language");
+  if (CLICK_LOG_URL && isBrowserNav && userAgent && !BOT_UA.test(userAgent)) {
     const from = request.nextUrl.searchParams.get("from") ?? "";
     after(async () => {
       try {
