@@ -28,19 +28,34 @@ export async function GET(
     return NextResponse.redirect(new URL("/", request.url), 302);
   }
 
+  // Crawlers and scripts never reach Amazon: they get our own item page
+  // instead. Real browsers send Sec-Fetch-Mode: navigate and Accept-Language
+  // on a link click; most bots send neither. This keeps Amazon's click count
+  // to real people (bot clicks can flag an Associates account as invalid
+  // traffic). A real visitor caught by this just sees the item page and its
+  // button, which links back here.
+  const userAgent = request.headers.get("user-agent") ?? "";
+  const isBrowserNav =
+    request.headers.get("sec-fetch-mode") === "navigate" &&
+    !!request.headers.get("accept-language") &&
+    !!userAgent &&
+    !BOT_UA.test(userAgent);
+  if (!isBrowserNav) {
+    const fallback = NextResponse.redirect(
+      new URL(`/item/${encodeURIComponent(id)}`, request.url),
+      302
+    );
+    fallback.headers.set("X-Robots-Tag", "noindex, nofollow");
+    fallback.headers.set("Cache-Control", "no-store");
+    return fallback;
+  }
+
   const sector = getSectorByName(item.sector);
   const country = request.headers.get("x-vercel-ip-country");
   const cta = getItemCta(item, sector, country);
   const target = new URL(cta.href, request.url);
 
-  // Only log real browser clicks. Browsers send Sec-Fetch-Mode: navigate and
-  // Accept-Language on a link click; most crawlers send neither. Each logged
-  // click costs an n8n execution, so crawler traffic must not reach n8n.
-  const userAgent = request.headers.get("user-agent") ?? "";
-  const isBrowserNav =
-    request.headers.get("sec-fetch-mode") === "navigate" &&
-    !!request.headers.get("accept-language");
-  if (CLICK_LOG_URL && isBrowserNav && userAgent && !BOT_UA.test(userAgent)) {
+  if (CLICK_LOG_URL) {
     const from = request.nextUrl.searchParams.get("from") ?? "";
     after(async () => {
       try {
